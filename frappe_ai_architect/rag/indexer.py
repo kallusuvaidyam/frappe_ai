@@ -1,0 +1,126 @@
+"""frappe_ai_architect.rag.indexer — Repository indexing into ChromaDB."""
+
+import os
+import hashlib
+import frappe
+from frappe_ai_architect.rag.embeddings import get_embedding
+
+_COLLECTION  = "frappe_codebase"
+INDEXED_EXTENSIONS = {".py", ".js", ".json", ".md"}
+SKIP_DIRS = {"node_modules", "__pycache__", ".git", "env", "venv", ".cache"}
+
+
+def _get_chroma_path():
+    return os.path.join(frappe.utils.get_bench_path(), "sites", "frappe_ai_rag_db")
+
+
+def _get_collection():
+    import chromadb
+    client = chromadb.PersistentClient(path=_get_chroma_path())
+    return client.get_or_create_collection(
+        name=_COLLECTION, metadata={"hnsw:space": "cosine"}
+    )
+
+
+def full_reindex() -> dict:
+    """Scheduled daily — scan all Frappe apps and index changed files."""
+    collection = _get_collection()
+    apps_path  = os.path.dirname(frappe.get_app_path("frappe"))
+    stats = {"indexed": 0, "skipped": 0, "errors": 0}
+    for app_dir in os.listdir(apps_path):
+        app_path = os.path.join(apps_path, app_dir)
+        if not os.path.isdir(app_path):
+            continue
+        for root, dirs, files in os.walk(app_path):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for filename in files:
+                if os.path.splitext(filename)[1] not in INDEXED_EXTENSIONS:
+                    continue
+                result = _index_file(collection, os.path.join(root, filename), app_dir)
+                stats[result] = stats.get(result, 0) + 1
+    frappe.db.commit()
+    return stats
+
+
+def index_doctype_schema(doctype: str) -> None:
+    collection = _get_collection()
+    try:
+        meta = frappe.get_meta(doctype)
+        fields_text = "\n".join(
+            f"  {f.fieldname} ({f.fieldtype}): {f.label}" for f in meta.fields
+        )
+        content   = f"DocType: {doctype}\nFields:\n{fields_text}"
+        doc_id    = f"schema::{doctype}"
+        embedding = get_embedding(content)
+        collection.upsert(
+            ids=[doc_id],
+            embeddings=[embedding],
+            documents=[content],
+            metadatas=[{"type": "doctype_schema", "doctype": doctype}],
+        )
+    except Exception as e:
+        frappe.log_error(str(e), f"RAG: schema index failed for {doctype}")
+
+
+def _index_file(collection, filepath: str, app_name: str) -> str:
+    try:
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            content = f.read()
+        if not content.strip():
+            return "skipped"
+        file_hash = hashlib.md5(content.encode()).hexdigest()
+        doc_id    = f"file::{filepath}"
+        existing  = collection.get(ids=[doc_id], include=["metadatas"])
+        if existing["ids"] and existing["metadatas"][0].get("hash") == file_hash:
+            return "skipped"
+        for i, chunk in enumerate(_chunk_text(content)):
+            embedding = get_embedding(chunk)
+            collection.upsert(
+                ids=[f"{doc_id}::chunk{i}"],
+                embeddings=[embedding],
+                documents=[chunk],
+                metadatas=[{
+                    "type":     _detect_type(filepath),
+                    "filepath": filepath,
+                    "app":      app_name,
+                    "chunk":    i,
+                    "hash":     file_hash,
+                }],
+            )
+        return "indexed"
+    except Exception:
+        return "errors"
+
+
+def _chunk_text(text: str, max_chars: int = 1500) -> list[str]:
+    lines = text.splitlines(keepends=True)
+    chunks, current, current_len = [], [], 0
+    for line in lines:
+        current.append(line)
+        current_len += len(line)
+        if current_len >= max_chars:
+            chunks.append("".join(current))
+            overlap = max(1, len(current) // 5)
+            current = current[-overlap:]
+            current_len = sum(len(l) for l in current)
+    if current:
+        chunks.append("".join(current))
+    return chunks
+
+
+def _detect_type(filepath: str) -> str:
+    fp = filepath.lower()
+    if "doctype" in fp and fp.endswith(".json"):
+        return "doctype_definition"
+    if fp.endswith(".py"):  return "python_module"
+    if fp.endswith(".js"):  return "javascript_module"
+    if "report" in fp:      return "report"
+    return "source_file"
+
+
+def rebuild_embeddings() -> None:
+    """Weekly — wipe and full re-index."""
+    import chromadb
+    client = chromadb.PersistentClient(path=_get_chroma_path())
+    client.delete_collection(_COLLECTION)
+    full_reindex()
