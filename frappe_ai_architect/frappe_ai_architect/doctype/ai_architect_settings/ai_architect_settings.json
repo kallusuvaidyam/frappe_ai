@@ -7,27 +7,47 @@
  "field_order": [
   "llm_provider_section",
   "llm_provider",
+  "column_break_gemini",
   "gemini_api_key",
   "gemini_model",
+  "column_break_openai",
   "openai_api_key",
   "openai_model",
+  "column_break_claude",
   "anthropic_api_key",
   "claude_model",
   "embedding_and_rag_section",
   "embedding_provider",
-  "enable_rag"
+  "column_break_rag",
+  "enable_rag",
+  "excluded_apps",
+  "system_section",
+  "max_tokens",
+  "temperature",
+  "column_break_sys2",
+  "max_history_turns",
+  "auto_refresh_system_map"
  ],
  "fields": [
   {
    "fieldname": "llm_provider_section",
    "fieldtype": "Section Break",
-   "label": "LLM Provider"
+   "label": "LLM Provider Configuration"
   },
   {
+   "description": "Select the primary LLM provider for the AI Assistant",
    "fieldname": "llm_provider",
    "fieldtype": "Select",
+   "in_list_view": 1,
    "label": "LLM Provider",
-   "options": "Gemini\nOpenai\nClaude"
+   "options": "Gemini\nOpenAI\nClaude",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_gemini",
+   "fieldtype": "Section Break",
+   "label": "Gemini Configuration",
+   "collapsible": 1
   },
   {
    "fieldname": "gemini_api_key",
@@ -41,8 +61,14 @@
    "label": "Gemini Model"
   },
   {
+   "fieldname": "column_break_openai",
+   "fieldtype": "Section Break",
+   "label": "OpenAI Configuration",
+   "collapsible": 1
+  },
+  {
    "fieldname": "openai_api_key",
-   "fieldtype": "Data",
+   "fieldtype": "Password",
    "label": "OpenAI API Key"
   },
   {
@@ -52,8 +78,14 @@
    "label": "OpenAI Model"
   },
   {
+   "fieldname": "column_break_claude",
+   "fieldtype": "Section Break",
+   "label": "Claude/Anthropic Configuration",
+   "collapsible": 1
+  },
+  {
    "fieldname": "anthropic_api_key",
-   "fieldtype": "Data",
+   "fieldtype": "Password",
    "label": "Anthropic API Key"
   },
   {
@@ -71,20 +103,66 @@
    "fieldname": "embedding_provider",
    "fieldtype": "Select",
    "label": "Embedding Provider",
-   "options": "Gemini\nOpenai\nLocal"
+   "options": "Gemini\nOpenAI\nLocal"
+  },
+  {
+   "fieldname": "column_break_rag",
+   "fieldtype": "Column Break"
   },
   {
    "default": "1",
    "fieldname": "enable_rag",
    "fieldtype": "Check",
    "label": "Enable RAG"
+  },
+  {
+   "default": "frappe",
+   "description": "Comma-separated app names to skip during RAG indexing. Only apps installed on this site are indexed.",
+   "fieldname": "excluded_apps",
+   "fieldtype": "Small Text",
+   "label": "Excluded Apps (RAG Index)"
+  },
+  {
+   "fieldname": "system_section",
+   "fieldtype": "Section Break",
+   "label": "System Configuration",
+   "collapsible": 1
+  },
+  {
+   "default": "4096",
+   "fieldname": "max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens"
+  },
+  {
+   "default": "0.3",
+   "fieldname": "temperature",
+   "fieldtype": "Float",
+   "label": "Temperature",
+   "precision": "1"
+  },
+  {
+   "fieldname": "column_break_sys2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "10",
+   "fieldname": "max_history_turns",
+   "fieldtype": "Int",
+   "label": "Max History Turns"
+  },
+  {
+   "default": "1",
+   "fieldname": "auto_refresh_system_map",
+   "fieldtype": "Check",
+   "label": "Auto Refresh System Map"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-03-11 17:15:19.993482",
+ "modified": "2026-03-25 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Frappe Ai Architect",
  "name": "AI Architect Settings",

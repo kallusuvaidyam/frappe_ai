@@ -218,3 +218,41 @@ def create_automation_from_description(
             f"Please review and configure the action_config, then enable it."
         ),
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Test Rule (called from form button)
+# ══════════════════════════════════════════════════════════════════════════════
+
+@frappe.whitelist()
+def test_rule(rule_name: str, doc_name: str) -> dict:
+    """Test an automation rule against a specific document."""
+    import json
+
+    rule = frappe.get_doc("AI Automation Rule", rule_name)
+    doc = frappe.get_doc(rule.trigger_doctype, doc_name)
+
+    # Test condition
+    condition_result = _evaluate_condition(rule.condition_script, doc)
+
+    if not condition_result:
+        return {
+            "status": "skipped",
+            "result": f"Condition evaluated to False for {doc_name}. Rule would NOT fire.",
+        }
+
+    # Dry-run: show what would happen without executing
+    action_config = {}
+    try:
+        action_config = json.loads(rule.action_config or "{}")
+    except Exception:
+        pass
+
+    return {
+        "status": "success",
+        "result": (
+            f"Condition evaluated to True for {doc_name}. "
+            f"Action '{rule.action_type}' would execute with config: "
+            f"{json.dumps(action_config, indent=2)}"
+        ),
+    }

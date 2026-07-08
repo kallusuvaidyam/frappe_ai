@@ -38,6 +38,8 @@ import frappe_ai_architect.tools as tools_module
 
 def _rag_search(query: str, top_k: int = 5) -> list[dict]:
     from frappe_ai_architect.rag.retrieval import search_codebase
+    print("????????????????????query", query, "top_k", top_k)
+    frappe.log_error(f"????????????????????query {query} top_k {top_k}", "Debug")
     return search_codebase(query, top_k)
 
 
@@ -74,6 +76,7 @@ TOOL_REGISTRY: dict = {
     "update_record":        tools_module.update_record,
     "delete_record":        tools_module.delete_record,
     "search_records":       tools_module.search_records,
+    "count_records":        tools_module.count_records,
     "bulk_insert_records":  tools_module.bulk_insert_records,
     "bulk_update_records":  tools_module.bulk_update_records,
     # Analytics
@@ -101,6 +104,9 @@ TOOL_REGISTRY: dict = {
 # ══════════════════════════════════════════════════════════════════════════════
 # Agent Run
 # ══════════════════════════════════════════════════════════════════════════════
+
+# Agentic loop ki upper limit — runaway loop se bachne ke liye
+MAX_AGENT_ITERATIONS = 8
 
 def run_agent(
     user_message: str,
@@ -141,70 +147,85 @@ def run_agent(
 
     past_solutions = search_solutions(user_message.split()[:10])
 
-    # ── Step 3: Generate Plan (LLM call) ────────────────────────────────────
-    plan_response = _call_llm_for_plan(
-        user_message=user_message,
-        intent=intent,
-        history=history,
-        rag_context=rag_context,
-        system_map_summary=_summarize_map(system_map),
-        past_solutions=past_solutions,
+    # ── Step 3-5: Agentic Loop ──────────────────────────────────────────────
+    # Har round: LLM ya to tool_calls deta hai (execute karke results wapas
+    # bhejte hain) ya final_answer deke loop khatam karta hai.
+    system_prompt = (
+        _build_system_prompt(_summarize_map(system_map), past_solutions, rag_context)
+        + "\n\n" + _agent_instructions()
     )
+    messages = _build_messages(history, user_message)
 
-    # plan_response expected JSON:
-    # { "plan": str, "tool_calls": [{ "tool": str, "params": {} }], "direct_answer": str | null }
-    plan_data    = _safe_parse_json(plan_response)
-    direct_answer = plan_data.get("direct_answer")
-    if direct_answer:
-        _save_to_conversation(conversation_name, "assistant", direct_answer)
-        return {
-            "intent": intent["category"],
-            "plan": direct_answer,
-            "tools_used": [],
-            "result": None,
-            "response": direct_answer,
-            "requires_confirmation": False,
-        }
-
-    tool_calls = plan_data.get("tool_calls", [])
-    plan_text  = plan_data.get("plan", "Executing plan…")
-
-    # ── Step 4: Execute Tools ────────────────────────────────────────────────
     results = []
     tools_used = []
+    plan_text = ""
+    final_response = None
     needs_confirmation = None
+    iterations = 0
 
-    for tc in tool_calls:
-        tool_name = tc.get("tool")
-        params    = sanitize_params(tc.get("params", {}))
+    for iterations in range(1, MAX_AGENT_ITERATIONS + 1):
+        raw_response = _llm_call(system=system_prompt, messages=messages, json_mode=True)
+        data = _safe_parse_json(raw_response)
 
-        if not tool_name or tool_name not in TOOL_REGISTRY:
-            results.append({"tool": tool_name, "error": "Unknown tool"})
-            continue
+        # direct_answer: purane prompt/error-paths ka naam — final_answer jaisa hi treat karo
+        final = data.get("final_answer") or data.get("direct_answer")
+        plan_text = data.get("plan") or plan_text
+        if final:
+            final_response = final
+            break
 
-        # Safety check
-        safety = validate_tool_call(
-            tool_name, params, confirmed=(tool_name in confirmed_tools)
-        )
-        if not safety["allowed"]:
-            needs_confirmation = {
-                "tool":    tool_name,
-                "params":  params,
-                "message": safety["message"],
-            }
-            break   # stop; ask user
+        tool_calls = data.get("tool_calls") or []
+        if not tool_calls:
+            break   # na tools, na answer — loop se nikal kar synthesize karo
 
-        # Execute
-        try:
-            result = TOOL_REGISTRY[tool_name](**params)
-            results.append({"tool": tool_name, "result": result})
-            tools_used.append(tool_name)
-            audit_log(tool_name, params, result, user)
-        except Exception as e:
-            frappe.log_error(frappe.get_traceback(), f"AI Tool Error: {tool_name}")
-            results.append({"tool": tool_name, "error": str(e)})
+        # Execute this round's tools
+        round_results = []
+        for tc in tool_calls:
+            tool_name = tc.get("tool")
+            params    = sanitize_params(tc.get("params", {}) or {})
 
-    # ── Step 5: Validate + Synthesize ────────────────────────────────────────
+            if not tool_name or tool_name not in TOOL_REGISTRY:
+                round_results.append({"tool": tool_name, "error": "Unknown tool"})
+                continue
+
+            # Safety check
+            safety = validate_tool_call(
+                tool_name, params, confirmed=(tool_name in confirmed_tools)
+            )
+            if not safety["allowed"]:
+                needs_confirmation = {
+                    "tool":    tool_name,
+                    "params":  params,
+                    "message": safety["message"],
+                }
+                break   # stop; ask user
+
+            # Execute
+            try:
+                result = TOOL_REGISTRY[tool_name](**params)
+                round_results.append({"tool": tool_name, "result": result})
+                tools_used.append(tool_name)
+                audit_log(tool_name, params, result, user)
+            except Exception as e:
+                frappe.log_error(frappe.get_traceback(), f"AI Tool Error: {tool_name}")
+                round_results.append({"tool": tool_name, "error": str(e)})
+
+        results.extend(round_results)
+        if needs_confirmation:
+            break
+
+        # Results wapas LLM ko — agla round decide kare
+        messages.append({"role": "assistant", "content": raw_response})
+        messages.append({
+            "role": "user",
+            "content": (
+                "TOOL_RESULTS:\n"
+                + json.dumps(round_results, default=str)[:6000]
+                + "\n\nInspect these results. Call more tools if the task is not "
+                  "complete, or respond with final_answer."
+            ),
+        })
+
     if needs_confirmation:
         return {
             "intent": intent["category"],
@@ -216,12 +237,14 @@ def run_agent(
             "confirmation_payload":  needs_confirmation,
         }
 
-    final_response = _call_llm_for_response(
-        user_message=user_message,
-        plan_text=plan_text,
-        tool_results=results,
-        history=history,
-    )
+    if final_response is None:
+        # Loop bina final_answer ke khatam hua (max iterations ya khali response)
+        final_response = _call_llm_for_response(
+            user_message=user_message,
+            plan_text=plan_text or "Multi-step execution",
+            tool_results=results,
+            history=history,
+        )
 
     # ── Step 6: Memory ──────────────────────────────────────────────────────
     if tools_used and "error" not in str(results):
@@ -238,6 +261,7 @@ def run_agent(
         "tools_used": tools_used,
         "result":    results,
         "response":  final_response,
+        "iterations": iterations,
         "requires_confirmation": False,
     }
 
@@ -246,41 +270,69 @@ def run_agent(
 # LLM Calls
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _call_llm_for_plan(
-    user_message: str,
-    intent: dict,
-    history: list,
-    rag_context: list,
-    system_map_summary: str,
-    past_solutions: list,
-) -> str:
-    system_prompt = _build_system_prompt(system_map_summary, past_solutions, rag_context)
+def _agent_instructions() -> str:
+    """Agentic-loop instructions — LLM har round mein ya to tools call karta hai
+    ya final_answer deta hai. Tool results agle round mein wapas milte hain."""
+    return """
+You are an AI ERP Developer Agent for Frappe/ERPNext, running in an AGENTIC LOOP.
 
-    plan_instructions = """
-You are an AI ERP Developer Agent for Frappe/ERPNext.
-Based on the user's message, respond ONLY with valid JSON in this exact format:
+Each round, respond ONLY with valid JSON in ONE of these two formats:
 
+1. To execute tools (when you need information or must perform actions):
 {
-  "plan": "<one-sentence description of what you'll do>",
+  "plan": "<one-sentence description of what you're doing and why>",
   "tool_calls": [
     { "tool": "<tool_name>", "params": { ... } }
   ],
-  "direct_answer": null
+  "final_answer": null
 }
 
-If no tools are needed (e.g. a pure explanation question), set:
-  "tool_calls": []
-  "direct_answer": "<your full answer>"
+2. To finish (when you have everything needed to answer):
+{
+  "plan": "<what was done>",
+  "tool_calls": [],
+  "final_answer": "<your complete answer to the user>"
+}
+
+AGENTIC LOOP RULES:
+- After your tool_calls execute, you receive their results in a TOOL_RESULTS message.
+- INSPECT the results before deciding the next step. If a tool errored or returned
+  something unexpected, adapt: fix the params, try a different tool, or explain the failure.
+- Chain as many rounds as the task needs (multi-step tasks are expected), but never
+  repeat the exact same failing call twice.
+- For a pure explanation question that needs no tools, give final_answer in round 1.
+- Do NOT invent tool results. Only state facts that came from actual TOOL_RESULTS.
+
+CRITICAL LANGUAGE RULE:
+- Detect the language/style of user's message.
+- If user writes in Hinglish (Hindi+English mix like "Test doctype me kitne records hai?"), reply in NATURAL Hinglish.
+- If user writes in pure English, reply in English.
+- If user writes in pure Hindi (Devanagari), reply in simple Hindi mixed with English technical terms.
+- NEVER use overly formal/Sanskritized Hindi. Keep it natural and conversational like a developer would speak.
+- Technical terms (DocType, records, fields, API, CSV, module etc.) should ALWAYS stay in English.
+- Example good: "Test DocType me 45 records hain." NOT "टेस्ट डॉकटाइप में 45 अभिलेख हैं।"
+
+TOOL SELECTION GUIDELINES (use EXACT parameter names):
+- count_records(doctype: str, filters: dict|None) → count records
+- search_records(doctype: str, filters: dict|None, fields: list|None, limit: int, order_by: str) → list records
+- analyze_records(doctype: str, group_by: str, aggregate: str) → group/aggregate
+- execute_safe_sql(query: str, values: dict|None) → SELECT only
+- read_csv(file_url: str) → read CSV file. Parameter is "file_url" NOT "file_path"
+- read_excel(file_url: str, sheet_name: str|None) → read Excel file
+- map_columns_to_fields(file_columns: list[str], doctype: str) → auto-map columns to fields
+- generate_records_from_file(file_url: str, doctype: str, column_mapping: dict, dry_run: bool) → import file data. Parameter is "file_url" NOT "file_path" or "file_id"
+- create_record(doctype: str, values: dict) → create single record
+- bulk_insert_records(doctype: str, rows: list[dict]) → bulk create
+
+FILE IMPORT WORKFLOW (when user uploads a file):
+1. First call read_csv or read_excel with {"file_url": "<the file URL from user message>"}
+2. Then call map_columns_to_fields with {"file_columns": <columns from step 1>, "doctype": "<target>"}
+3. Then call generate_records_from_file with {"file_url": "<file URL>", "doctype": "<target>", "column_mapping": <mapping from step 2>, "dry_run": false}
+
+IMPORTANT: When user message contains [File: name → /private/files/...], extract the file_url (the path after →) and use it.
 
 Available tools:
 """ + ", ".join(TOOL_REGISTRY.keys())
-
-    messages = _build_messages(history, user_message)
-    return _llm_call(
-        system=system_prompt + "\n\n" + plan_instructions,
-        messages=messages,
-        json_mode=True,
-    )
 
 
 def _call_llm_for_response(
@@ -299,13 +351,21 @@ Tool results:
 Now write a clear, helpful response to the user's original question:
 "{user_message}"
 
+CRITICAL LANGUAGE RULE:
+- Match the user's language style exactly.
+- If user wrote in Hinglish → reply in natural Hinglish (Hindi+English mix).
+- If user wrote in English → reply in English.
+- NEVER use overly formal/Sanskritized Hindi. Be natural and conversational.
+- Technical terms (DocType, records, fields, API, CSV etc.) ALWAYS stay in English.
+- Example: "Test DocType me 45 records successfully add ho gaye." NOT "टेस्ट डॉकटाइप में 45 अभिलेख सफलतापूर्वक जोड़ दिए गए।"
+
 Format:
 - Start with a brief summary
 - List key results
 - Suggest next steps if applicable
 """
     messages = [{"role": "user", "content": synthesis_prompt}]
-    return _llm_call(system="You are a helpful Frappe ERP expert.", messages=messages)
+    return _llm_call(system="You are a helpful Frappe ERP expert. Reply in the same language style as the user — natural Hinglish if they use Hinglish, English if they use English. Keep technical terms in English always.", messages=messages)
 
 
 def _llm_call(system: str, messages: list[dict], json_mode: bool = False) -> str:
@@ -426,22 +486,24 @@ def _call_claude(system: str, messages: list, settings: dict, json_mode: bool) -
 def _classify_intent(message: str) -> dict:
     """
     Fast keyword-based intent classification (no LLM cost).
+    Supports English + Hindi/Hinglish keywords.
     The LLM will do proper NLU during plan generation.
     """
     msg_lower = message.lower()
-    if any(w in msg_lower for w in ["create", "add", "new", "generate", "make"]):
+    # any:- built-in function, True if at least one value is True
+    if any(w in msg_lower for w in ["create", "add", "new", "generate", "make", "banao", "बनाओ", "naya"]):
         category = "creation"
-    elif any(w in msg_lower for w in ["explain", "what", "how", "describe", "summarize"]):
+    elif any(w in msg_lower for w in ["explain", "what", "how", "describe", "summarize", "batao", "बताओ", "kya", "kaise", "क्या", "कैसे"]):
         category = "explanation"
-    elif any(w in msg_lower for w in ["analyze", "report", "dashboard", "chart"]):
+    elif any(w in msg_lower for w in ["analyze", "report", "dashboard", "chart", "count", "kitne", "कितने", "total", "ginti"]):
         category = "analytics"
-    elif any(w in msg_lower for w in ["fix", "bug", "error", "issue", "problem"]):
+    elif any(w in msg_lower for w in ["fix", "bug", "error", "issue", "problem", "galti", "गलती", "theek", "ठीक"]):
         category = "debugging"
-    elif any(w in msg_lower for w in ["automate", "workflow", "trigger", "schedule"]):
+    elif any(w in msg_lower for w in ["automate", "workflow", "trigger", "schedule", "automatic"]):
         category = "automation"
     elif any(w in msg_lower for w in ["import", "upload", "excel", "csv", "file"]):
         category = "file_processing"
-    elif any(w in msg_lower for w in ["search", "find", "where", "locate"]):
+    elif any(w in msg_lower for w in ["search", "find", "where", "locate", "dhundho", "ढूंढो", "kahan", "कहाँ"]):
         category = "search"
     else:
         category = "general"

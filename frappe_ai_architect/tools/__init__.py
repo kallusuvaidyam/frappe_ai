@@ -32,14 +32,22 @@ def get_modules() -> list[dict]:
 
 
 def get_doctypes(module: str = None) -> list[dict]:
-    filters = {}
-    if module:
-        filters["module"] = module
-    return frappe.get_all(
-        "DocType",
-        filters=filters,
-        fields=["name", "module", "is_submittable", "is_tree"],
-    )
+    fields = ["name", "module", "is_submittable", "is_tree"]
+    if not module:
+        return frappe.get_all("DocType", fields=fields)
+    rows = frappe.get_all("DocType", filters={"module": module}, fields=fields)
+    if not rows:
+        # LLM aksar module ko snake_case/galat case mein bhejta hai
+        # ("frappe_ai_architect" vs "Frappe Ai Architect") — normalized match try karo
+        normalized = module.replace("_", " ").strip().lower()
+        match = next(
+            (m for m in frappe.get_all("Module Def", pluck="name")
+             if m.lower() == normalized),
+            None,
+        )
+        if match:
+            rows = frappe.get_all("DocType", filters={"module": match}, fields=fields)
+    return rows
 
 
 def get_doctype_fields(doctype: str) -> list[dict]:
@@ -313,6 +321,12 @@ def search_records(
         limit=limit,
         order_by=order_by,
     )
+
+
+def count_records(doctype: str, filters: dict = None) -> dict:
+    """Count total records in a DocType, optionally with filters."""
+    count = frappe.db.count(doctype, filters=filters or {})
+    return {"doctype": doctype, "count": count, "filters": filters or {}}
 
 
 def bulk_insert_records(doctype: str, rows: list[dict]) -> dict:

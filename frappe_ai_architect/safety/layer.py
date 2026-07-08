@@ -103,7 +103,7 @@ def audit_log(tool_name: str, params: dict, result: Any, user: str = None) -> No
         frappe.db.sql("""
             INSERT INTO `tabAI Tool Log`
                 (name, creation, modified, modified_by, owner,
-                 docstatus, tool_name, params, result_summary, executed_by, status)
+                 docstatus, tool, params, result_summary, executed_by, status)
             VALUES (%(name)s, NOW(), NOW(), %(user)s, %(user)s,
                     0, %(tool)s, %(params)s, %(result)s, %(user)s, 'Success')
         """, {

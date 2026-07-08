@@ -27,9 +27,9 @@ def _get_store(memory_type: MemoryType, scope: str = "global") -> dict:
     """
     name = f"{memory_type}::{scope}"
     if frappe.db.exists("AI Memory", name):
-        doc = frappe.get_cached_doc("AI Memory", name)
+        doc = frappe.get_doc("AI Memory", name)
         try:
-            return json.loads(doc.data or "{}")
+            return json.loads(doc.json_data or "{}")
         except Exception:
             return {}
     return {}
@@ -50,7 +50,7 @@ def _save_store(memory_type: MemoryType, scope: str, data: dict) -> None:
     
     if frappe.db.exists("AI Memory", name):
         doc = frappe.get_doc("AI Memory", name)
-        doc.data = frappe.as_json(data)
+        doc.json_data = frappe.as_json(data)
         doc.updated_at = now_datetime()
         doc.save(ignore_permissions=True)
     else:
@@ -59,7 +59,7 @@ def _save_store(memory_type: MemoryType, scope: str, data: dict) -> None:
             "name":         name,
             "memory_type":  memory_type_capitalized,
             "scope":        scope,
-            "data":         frappe.as_json(data),
+            "json_data":    frappe.as_json(data),
             "updated_at":   now_datetime(),
         }).insert(ignore_permissions=True)
 

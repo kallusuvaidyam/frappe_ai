@@ -36,12 +36,15 @@ def get_system_map(force_refresh: bool = False) -> dict:
     """
     Return the cached ERP system map.
     If it doesn't exist or force_refresh=True, rebuild it first.
+    NOTE: AI System Map ek Single doctype hai — tab table nahi hoti,
+    isliye db.exists/get_doc(name) nahi, get_single_value use karo.
     """
-    if force_refresh or not frappe.db.exists("AI System Map", "ERP System Map"):
-        refresh_system_map()
-    doc = frappe.get_cached_doc("AI System Map", "ERP System Map")
     import json
-    return json.loads(doc.map_data or "{}")
+    map_data = frappe.db.get_single_value("AI System Map", "map_data_json")
+    if force_refresh or not map_data:
+        refresh_system_map()
+        map_data = frappe.db.get_single_value("AI System Map", "map_data_json")
+    return json.loads(map_data or "{}")
 
 
 def refresh_system_map() -> None:
@@ -145,13 +148,16 @@ def _scan_workflows() -> dict:
     )
     result = {}
     for wf in workflows:
+        # States is workflow ki child table (Workflow Document State) mein hote hain —
+        # "Workflow State" master mein `state` field nahi hota (workflow_state_name hai)
         states = frappe.get_all(
-            "Workflow State",
-            filters={},
+            "Workflow Document State",
+            filters={"parent": wf["name"], "parenttype": "Workflow"},
             pluck="state",
         )
         result[wf["name"]] = {
             "doctype": wf["document_type"],
+            "states":  states,
         }
     return result
 
@@ -173,7 +179,8 @@ def _scan_dashboards() -> dict:
 def _scan_server_scripts() -> list:
     scripts = frappe.get_all(
         "Server Script",
-        fields=["name", "script_type", "reference_doctype", "event"],
+        # fieldname `doctype_event` hai, `event` nahi
+        fields=["name", "script_type", "reference_doctype", "doctype_event"],
         filters={"disabled": 0},
     )
     return scripts
@@ -196,17 +203,9 @@ def _scan_custom_fields() -> list:
 
 
 def _persist_map(system_map: dict) -> None:
-    data_json = frappe.as_json(system_map)
-    if frappe.db.exists("AI System Map", "ERP System Map"):
-        doc = frappe.get_doc("AI System Map", "ERP System Map")
-        doc.map_data   = data_json
-        doc.refreshed_at = now_datetime()
-        doc.save(ignore_permissions=True)
-    else:
-        frappe.get_doc({
-            "doctype":      "AI System Map",
-            "name":         "ERP System Map",
-            "map_data":     data_json,
-            "refreshed_at": now_datetime(),
-        }).insert(ignore_permissions=True)
+    # Single doctype — get_single se load karo, fieldnames doctype ke hisaab se
+    doc = frappe.get_single("AI System Map")
+    doc.map_data_json  = frappe.as_json(system_map)
+    doc.last_refreshed = now_datetime()
+    doc.save(ignore_permissions=True)
     frappe.db.commit()

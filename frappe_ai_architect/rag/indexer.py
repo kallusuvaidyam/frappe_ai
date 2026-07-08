@@ -22,14 +22,25 @@ def _get_collection():
     )
 
 
+def _get_apps_to_index() -> set:
+    """Sirf is site pe installed apps, minus Settings ki excluded list.
+    Default exclude: frappe — framework code LLM ko training se pata hai,
+    RAG ki value custom apps mein hai."""
+    installed = set(frappe.get_installed_apps())
+    excluded_raw = frappe.db.get_single_value("AI Architect Settings", "excluded_apps") or "frappe"
+    excluded = {a.strip() for a in excluded_raw.split(",") if a.strip()}
+    return installed - excluded
+
+
 def full_reindex() -> dict:
-    """Scheduled daily — scan all Frappe apps and index changed files."""
+    """Scheduled daily — scan installed (non-excluded) apps and index changed files."""
     collection = _get_collection()
     apps_path  = os.path.dirname(frappe.get_app_path("frappe"))
-    stats = {"indexed": 0, "skipped": 0, "errors": 0}
+    apps_to_index = _get_apps_to_index()
+    stats = {"indexed": 0, "skipped": 0, "errors": 0, "apps": sorted(apps_to_index)}
     for app_dir in os.listdir(apps_path):
         app_path = os.path.join(apps_path, app_dir)
-        if not os.path.isdir(app_path):
+        if not os.path.isdir(app_path) or app_dir not in apps_to_index:
             continue
         for root, dirs, files in os.walk(app_path):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]

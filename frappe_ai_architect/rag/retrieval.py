@@ -8,6 +8,8 @@ _COLLECTION = "frappe_codebase"
 
 def _get_chroma_path():
     import os
+    # frappe.utils.get_bench_path():- /workspace/development/frappe-bench
+    # os.path.join(frappe.utils.get_bench_path(), "sites", "frappe_ai_rag_db"):- /workspace/development/frappe-bench/sites/frappe_ai_rag_db
     return os.path.join(frappe.utils.get_bench_path(), "sites", "frappe_ai_rag_db")
 
 

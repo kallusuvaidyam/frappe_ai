@@ -1,0 +1,144 @@
+{
+ "app": "frappe_ai_architect",
+ "charts": [],
+ "content": "[{\"id\":\"ai_hero\",\"type\":\"header\",\"data\":{\"text\":\"<span class='indicator-pill whitespace-nowrap green'><span>AI Architect</span></span> Your intelligent ERP development assistant\",\"col\":12,\"level\":4}},{\"id\":\"ai_shortcuts\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"AI Conversation\",\"col\":4}},{\"id\":\"ai_shortcuts2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"AI Architect Settings\",\"col\":4}},{\"id\":\"ai_shortcuts3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"AI Tool Log\",\"col\":4}},{\"id\":\"spacer1\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"card_core\",\"type\":\"card\",\"data\":{\"card_name\":\"Core\",\"col\":4}},{\"id\":\"card_config\",\"type\":\"card\",\"data\":{\"card_name\":\"Configuration\",\"col\":4}},{\"id\":\"card_monitoring\",\"type\":\"card\",\"data\":{\"card_name\":\"Monitoring & Logs\",\"col\":4}}]",
+ "creation": "2026-03-25 10:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "robot",
+ "idx": 0,
+ "is_hidden": 0,
+ "label": "AI Architect",
+ "links": [
+  {
+   "description": "Chat with the AI Assistant to build, inspect, and manage your ERP",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Core",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 1,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Conversation",
+   "link_count": 0,
+   "link_to": "AI Conversation",
+   "link_type": "DocType",
+   "onboard": 1,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Memory",
+   "link_count": 0,
+   "link_to": "AI Memory",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI System Map",
+   "link_count": 0,
+   "link_to": "AI System Map",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "description": "Configure LLM providers, API keys, and system behavior",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Configuration",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Architect Settings",
+   "link_count": 0,
+   "link_to": "AI Architect Settings",
+   "link_type": "DocType",
+   "onboard": 1,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Automation Rule",
+   "link_count": 0,
+   "link_to": "AI Automation Rule",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "description": "Monitor AI tool usage and audit trail",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Monitoring & Logs",
+   "link_count": 1,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "AI Tool Log",
+   "link_count": 0,
+   "link_to": "AI Tool Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-03-25 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Frappe Ai Architect",
+ "name": "AI Architect",
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "restrict_to_domain": "",
+ "roles": [],
+ "sequence_id": 1,
+ "shortcuts": [
+  {
+   "color": "Green",
+   "doc_view": "List",
+   "label": "AI Conversation",
+   "link_to": "AI Conversation",
+   "stats_filter": "",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "",
+   "label": "AI Architect Settings",
+   "link_to": "AI Architect Settings",
+   "stats_filter": "",
+   "type": "DocType"
+  },
+  {
+   "color": "Orange",
+   "doc_view": "List",
+   "label": "AI Tool Log",
+   "link_to": "AI Tool Log",
+   "stats_filter": "",
+   "type": "DocType"
+  }
+ ],
+ "title": "AI Architect"
+}

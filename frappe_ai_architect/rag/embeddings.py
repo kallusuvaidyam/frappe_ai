@@ -6,7 +6,8 @@ from typing import Union
 
 def get_embedding(text: str) -> list[float]:
     settings = _get_settings()
-    provider = settings.get("embedding_provider", "gemini")
+    # Settings mein value Title Case hoti hai ("Gemini"/"OpenAI") — compare lowercase mein
+    provider = (settings.get("embedding_provider") or "gemini").lower()
     if provider == "gemini":
         return _embed_gemini(text, settings)
     elif provider == "openai":
@@ -44,8 +45,9 @@ def _get_settings() -> dict:
 def _embed_gemini(text: str, settings: dict) -> list[float]:
     import google.generativeai as genai
     genai.configure(api_key=settings["gemini_api_key"])
+    # text-embedding-004 Jan-2026 mein retire ho gaya (404 deta hai)
     result = genai.embed_content(
-        model="models/text-embedding-004",
+        model="models/gemini-embedding-2",
         content=text,
         task_type="retrieval_document",
     )

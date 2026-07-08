@@ -10,11 +10,10 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 from frappe_ai_architect.agent.core import run_agent
-from frappe_ai_architect.context.engine import get_system_map, refresh_system_map
-from frappe_ai_architect.rag.retrieval import search_codebase
-from frappe_ai_architect.rag.indexer import full_reindex, index_doctype_schema
+from frappe_ai_architect.context.engine import refresh_system_map
+from frappe_ai_architect.rag.indexer import full_reindex
 from frappe_ai_architect.memory.system import get_top_commands, get_all_patterns
-from frappe_ai_architect.safety.layer import check_ai_permission
+from frappe_ai_architect.safety.layer import check_ai_permission, ALLOWED_ROLES
 from frappe_ai_architect.automation.engine import create_automation_from_description
 
 
@@ -98,7 +97,8 @@ def get_conversation_messages(conversation_name: str) -> list[dict]:
 
 @frappe.whitelist()
 def delete_conversation(conversation_name: str) -> dict:
-    frappe.delete_doc("AI Conversation", conversation_name, ignore_permissions=True)
+    frappe.delete_doc("AI Conversation", conversation_name, ignore_permissions=True, force=True)
+    frappe.db.commit()
     return {"status": "deleted"}
 
 
@@ -107,21 +107,12 @@ def delete_conversation(conversation_name: str) -> dict:
 # ══════════════════════════════════════════════════════════════════════════════
 
 @frappe.whitelist()
-def get_erp_system_map(force_refresh: bool = False) -> dict:
-    """Return the current ERP System Map."""
-    return get_system_map(force_refresh=bool(force_refresh))
-
-
-@frappe.whitelist()
 def trigger_system_map_refresh() -> dict:
+    # Heavy operation (full metadata scan) — sirf AI-authorized roles ke liye
+    if not set(frappe.get_roles()) & ALLOWED_ROLES:
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     refresh_system_map()
     return {"status": "refreshed", "timestamp": str(now_datetime())}
-
-
-@frappe.whitelist()
-def semantic_search(query: str, top_k: int = 5) -> list[dict]:
-    """Semantic codebase search via RAG."""
-    return search_codebase(query, int(top_k))
 
 
 @frappe.whitelist()
@@ -131,12 +122,6 @@ def trigger_rag_reindex() -> dict:
         frappe.throw(_("Only System Manager can trigger re-index"))
     stats = full_reindex()
     return {"status": "completed", "stats": stats}
-
-
-@frappe.whitelist()
-def index_single_doctype(doctype: str) -> dict:
-    index_doctype_schema(doctype)
-    return {"status": "indexed", "doctype": doctype}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

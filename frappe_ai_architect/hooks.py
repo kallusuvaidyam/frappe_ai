@@ -29,6 +29,7 @@ fixtures = [
     {"dt": "Custom Field",   "filters": [["module", "=", "Frappe AI Architect"]]},
     {"dt": "Property Setter","filters": [["module", "=", "Frappe AI Architect"]]},
     {"dt": "Role",           "filters": [["name", "in", ["AI Architect", "AI Viewer"]]]},
+    {"dt": "Workspace",      "filters": [["module", "=", "Frappe Ai Architect"]]},
 ]
 
 # ─── Permissions ──────────────────────────────────────────────────────────────
@@ -43,6 +44,11 @@ doc_events = {
         "on_update":    "frappe_ai_architect.automation.engine.on_doc_update",
     }
 }
+
+# ─── Website ─────────────────────────────────────────────────────────────────
+website_route_rules = [
+    {"from_route": "/ai-chat", "to_route": "ai-chat"},
+]
 
 # ─── Override Whitelisted Methods ─────────────────────────────────────────────
 override_whitelisted_methods = {}
