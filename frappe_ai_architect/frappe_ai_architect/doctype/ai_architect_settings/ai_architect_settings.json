@@ -6,16 +6,8 @@
  "engine": "InnoDB",
  "field_order": [
   "llm_provider_section",
-  "llm_provider",
-  "column_break_gemini",
-  "gemini_api_key",
-  "gemini_model",
-  "column_break_openai",
-  "openai_api_key",
-  "openai_model",
-  "column_break_claude",
-  "anthropic_api_key",
-  "claude_model",
+  "provider_keys",
+  "show_provider_info",
   "embedding_and_rag_section",
   "embedding_provider",
   "column_break_rag",
@@ -35,64 +27,18 @@
    "label": "LLM Provider Configuration"
   },
   {
-   "description": "Select the primary LLM provider for the AI Assistant",
-   "fieldname": "llm_provider",
-   "fieldtype": "Select",
-   "in_list_view": 1,
-   "label": "LLM Provider",
-   "options": "Gemini\nOpenAI\nClaude",
-   "reqd": 1
+   "description": "Multiple providers/keys — priority order mein failover hota hai (ek quota-out ho to agla). Kam se kam ek enabled key zaroori hai.",
+   "fieldname": "provider_keys",
+   "fieldtype": "Table",
+   "label": "Provider Keys (Failover Pool)",
+   "options": "AI Provider Key"
   },
   {
-   "fieldname": "column_break_gemini",
-   "fieldtype": "Section Break",
-   "label": "Gemini Configuration",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "gemini_api_key",
-   "fieldtype": "Password",
-   "label": "Gemini API Key"
-  },
-  {
-   "default": "gemini-2.5-flash-preview-05-20",
-   "fieldname": "gemini_model",
-   "fieldtype": "Data",
-   "label": "Gemini Model"
-  },
-  {
-   "fieldname": "column_break_openai",
-   "fieldtype": "Section Break",
-   "label": "OpenAI Configuration",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "openai_api_key",
-   "fieldtype": "Password",
-   "label": "OpenAI API Key"
-  },
-  {
-   "default": "gpt-4o",
-   "fieldname": "openai_model",
-   "fieldtype": "Data",
-   "label": "OpenAI Model"
-  },
-  {
-   "fieldname": "column_break_claude",
-   "fieldtype": "Section Break",
-   "label": "Claude/Anthropic Configuration",
-   "collapsible": 1
-  },
-  {
-   "fieldname": "anthropic_api_key",
-   "fieldtype": "Password",
-   "label": "Anthropic API Key"
-  },
-  {
-   "default": "claude-opus-4-6",
-   "fieldname": "claude_model",
-   "fieldtype": "Data",
-   "label": "Claude Model"
+   "default": "0",
+   "description": "Check karne par har AI response ke neeche dikhega ki jawab kis provider/model ne diya",
+   "fieldname": "show_provider_info",
+   "fieldtype": "Check",
+   "label": "Show AI Provider in Responses"
   },
   {
    "fieldname": "embedding_and_rag_section",

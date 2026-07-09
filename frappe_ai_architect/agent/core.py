@@ -38,8 +38,6 @@ import frappe_ai_architect.tools as tools_module
 
 def _rag_search(query: str, top_k: int = 5) -> list[dict]:
     from frappe_ai_architect.rag.retrieval import search_codebase
-    print("????????????????????query", query, "top_k", top_k)
-    frappe.log_error(f"????????????????????query {query} top_k {top_k}", "Debug")
     return search_codebase(query, top_k)
 
 
@@ -62,6 +60,7 @@ TOOL_REGISTRY: dict = {
     "get_dashboards":        tools_module.get_dashboards,
     "get_server_scripts":    tools_module.get_server_scripts,
     "get_client_scripts":    tools_module.get_client_scripts,
+    "analyze_system_health": tools_module.analyze_system_health,
     # Development
     "create_doctype":             tools_module.create_doctype,
     "add_field":                  tools_module.add_field,
@@ -98,7 +97,18 @@ TOOL_REGISTRY: dict = {
     # RAG (defined above)
     "search_codebase":  _rag_search,
     "summarize_module": _rag_summarize,
+    # Automation (lazy import neeche — DESTRUCTIVE_TOOLS mein hai, confirmation ke saath chalta hai)
+    "create_automation_rule": None,   # _register_automation_tool() mein set hota hai
 }
+
+
+def _register_automation_tool():
+    """Automation tool ko lazy register karo — engine ka import yahin hota hai."""
+    from frappe_ai_architect.automation.engine import create_automation_rule
+    TOOL_REGISTRY["create_automation_rule"] = create_automation_rule
+
+
+_register_automation_tool()
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -132,6 +142,7 @@ def run_agent(
     user = user or frappe.session.user
     confirmed_tools = confirmed_tools or []
     history = history or []
+    frappe.local.nexus_llm_used = None   # pichhli request ka stale data hatao
 
     # ── Step 1: Understand ──────────────────────────────────────────────────
     intent = _classify_intent(user_message)
@@ -208,6 +219,9 @@ def run_agent(
                 audit_log(tool_name, params, result, user)
             except Exception as e:
                 frappe.log_error(frappe.get_traceback(), f"AI Tool Error: {tool_name}")
+                # Tool ke andar ka frappe.throw message_log mein msg chhod deta hai,
+                # jo user ko popup ban kar dikhta — ye AI-internal error hai, saaf karo
+                frappe.clear_messages()
                 round_results.append({"tool": tool_name, "error": str(e)})
 
         results.extend(round_results)
@@ -254,6 +268,7 @@ def run_agent(
             tools_used=tools_used,
         )
 
+    final_response = _append_provider_info(final_response)
     _save_to_conversation(conversation_name, "assistant", final_response)
     return {
         "intent":    intent["category"],
@@ -262,8 +277,30 @@ def run_agent(
         "result":    results,
         "response":  final_response,
         "iterations": iterations,
+        "llm_used":  getattr(frappe.local, "nexus_llm_used", None),
         "requires_confirmation": False,
     }
+
+
+_PROVIDER_LABELS = {
+    "gemini": "Gemini", "openai": "OpenAI", "claude": "Claude",
+    "groq": "Groq", "openrouter": "OpenRouter",
+}
+
+
+def _append_provider_info(text: str) -> str:
+    """show_provider_info checkbox on ho to response ke neeche batao
+    ki jawab kis provider/model ne diya (failover transparency)."""
+    try:
+        if not frappe.db.get_single_value("AI Architect Settings", "show_provider_info"):
+            return text
+        used = getattr(frappe.local, "nexus_llm_used", None)
+        if not used:
+            return text
+        label = _PROVIDER_LABELS.get(used["provider"], used["provider"].title())
+        return f"{text}\n\n— ⚡ {label} ({used['model']})"
+    except Exception:
+        return text
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -312,7 +349,20 @@ CRITICAL LANGUAGE RULE:
 - Technical terms (DocType, records, fields, API, CSV, module etc.) should ALWAYS stay in English.
 - Example good: "Test DocType me 45 records hain." NOT "टेस्ट डॉकटाइप में 45 अभिलेख हैं।"
 
-TOOL SELECTION GUIDELINES (use EXACT parameter names):
+FORMATTING RULE:
+- Whenever you present stats or lists with multiple attributes (system health, module/doctype
+  lists with counts or sizes), format them as GitHub-style markdown tables:
+  | Module | DocTypes | Size (MB) |
+  |---|---|---|
+  Put units in the header, numbers in the cells. Use SEPARATE tables per section
+  (e.g. Summary, Storage by Module, Top DocTypes) with a short **bold heading** above each.
+- After the tables, add 2-3 bullet-point observations (e.g. biggest storage consumer,
+  error log spike, missing automation).
+- analyze_system_health() → ONE-call deep health snapshot: DB size, per-module disk usage (MB),
+  top DocTypes by table size, counts of reports/dashboards/dashboard charts/number cards/
+  server scripts/client scripts/custom fields/workflows/users/files/error logs/failed jobs.
+  ALWAYS use this single tool (no params) when user asks for system health / system analysis /
+  storage usage — do NOT chain get_modules + get_doctypes + count_records for that.
 - count_records(doctype: str, filters: dict|None) → count records
 - search_records(doctype: str, filters: dict|None, fields: list|None, limit: int, order_by: str) → list records
 - analyze_records(doctype: str, group_by: str, aggregate: str) → group/aggregate
@@ -323,6 +373,11 @@ TOOL SELECTION GUIDELINES (use EXACT parameter names):
 - generate_records_from_file(file_url: str, doctype: str, column_mapping: dict, dry_run: bool) → import file data. Parameter is "file_url" NOT "file_path" or "file_id"
 - create_record(doctype: str, values: dict) → create single record
 - bulk_insert_records(doctype: str, rows: list[dict]) → bulk create
+- create_automation_rule(rule_name, trigger_doctype, trigger_event, condition_script, action_type, action_config, description)
+  → event-driven automation rule banata hai (hamesha disabled banta hai, user review karke enable karta hai).
+  PEHLE get_doctype_fields se trigger_doctype ke asli fieldnames dekho, TABHI condition_script/action_config likho.
+  action_type: create_child_records | send_notification | call_api | update_field (run_script allowed NAHI hai)
+  condition_script python bool expr hai jisme doc.<fieldname> use hota hai, e.g. "doc.grand_total > 500000"
 
 FILE IMPORT WORKFLOW (when user uploads a file):
 1. First call read_csv or read_excel with {"file_url": "<the file URL from user message>"}
@@ -370,46 +425,93 @@ Format:
 
 def _llm_call(system: str, messages: list[dict], json_mode: bool = False) -> str:
     """
-    LLM-agnostic call. Reads provider from AI Architect Settings.
-    Supports: gemini, openai, claude.
+    LLM-agnostic call with multi-key failover.
+    Candidates AI Architect Settings ke provider_keys pool se aate hain
+    (priority order); quota/auth/timeout error par agli key try hoti hai.
+    Pool khali ho to legacy single-provider fields use hote hain.
     """
-    try:
-        settings = _get_ai_settings()
-        provider = settings.get("llm_provider", "gemini").strip().lower()
+    from frappe_ai_architect.agent.providers import (
+        get_llm_candidates, is_failover_error, mark_key_failed,
+    )
 
-        # API key check — helpful error message
-        key_map = {
-            "gemini":    "gemini_api_key",
-            "openai":    "openai_api_key",
-            "gpt":       "openai_api_key",
-            "claude":    "anthropic_api_key",
-            "anthropic": "anthropic_api_key",
+    candidates = get_llm_candidates()
+    if not candidates:
+        msg = "Koi API key configured nahi hai. AI Architect Settings mein Provider Keys (ya single API key) set karke Save karein."
+        frappe.log_error(msg, "AI: No API Keys")
+        return json.dumps({"direct_answer": f"⚠️ {msg}"})
+
+    # Groq/OpenRouter OpenAI-compatible hain — wahi client, alag base_url
+    dispatch = {
+        "gemini":     _call_gemini,
+        "openai":     _call_openai,
+        "claude":     _call_claude,
+        "groq":       _call_openai,
+        "openrouter": _call_openai,
+    }
+    base_urls = {
+        "groq":       "https://api.groq.com/openai/v1",
+        "openrouter": "https://openrouter.ai/api/v1",
+    }
+    last_error = None
+
+    for cand in candidates:
+        # _call_* functions apne provider ki key/model in naamon se padhte hain
+        call_settings = {
+            "gemini_api_key":    cand["api_key"],
+            "openai_api_key":    cand["api_key"],
+            "anthropic_api_key": cand["api_key"],
         }
-        key_field = key_map.get(provider)
-        if key_field and not settings.get(key_field):
-            msg = (
-                f"API key missing for provider '{provider}'. "
-                f"Please set {key_field} in AI Architect Settings and Save."
-            )
-            frappe.log_error(msg, "AI: Missing API Key")
-            return json.dumps({"direct_answer": f"⚠️ {msg}"})
-
-        if provider == "gemini":
-            return _call_gemini(system, messages, settings, json_mode)
-        elif provider in ("openai", "gpt"):
-            return _call_openai(system, messages, settings, json_mode)
-        elif provider in ("claude", "anthropic"):
-            return _call_claude(system, messages, settings, json_mode)
-        else:
-            return json.dumps({
-                "direct_answer": (
-                    f"⚠️ Unknown LLM provider: '{provider}'. "
-                    "AI Architect Settings mein provider 'gemini', 'openai', ya 'claude' set karo."
-                )
+        if cand["model"]:
+            call_settings.update({
+                "gemini_model": cand["model"],
+                "openai_model": cand["model"],
+                "claude_model": cand["model"],
             })
-    except Exception as e:
-        frappe.log_error(frappe.get_traceback(), "AI Agent LLM Call Failed")
-        return json.dumps({"direct_answer": f"LLM error: {str(e)}"})
+        if cand["provider"] in base_urls:
+            call_settings["base_url"] = base_urls[cand["provider"]]
+        try:
+            result = dispatch[cand["provider"]](system, messages, call_settings, json_mode)
+            # Kis provider ne jawab diya — response footer (show_provider_info) ke liye
+            frappe.local.nexus_llm_used = {"provider": cand["provider"], "model": cand["model"]}
+            return result
+        except ImportError as e:
+            # SDK installed nahi (e.g. openai package missing) — bina cooldown ke agla try karo
+            last_error = e
+            continue
+        except Exception as e:
+            last_error = e
+            frappe.log_error(
+                frappe.get_traceback(),
+                f"AI LLM call failed ({cand['provider']}) — trying next key" if is_failover_error(e)
+                else f"AI LLM call failed ({cand['provider']})",
+            )
+            if is_failover_error(e):
+                mark_key_failed(cand["row_name"])
+                continue   # agli key/provider try karo
+            break   # code/config bug jaisa error — failover se hal nahi hoga
+
+    return json.dumps({"direct_answer": _friendly_llm_error(last_error or Exception("all keys failed"))})
+
+
+def _friendly_llm_error(e: Exception) -> str:
+    """Raw provider exception ko user-friendly message mein badlo.
+    Pura technical detail Error Log mein already hai."""
+    msg = str(e).lower()
+    if "429" in msg or "quota" in msg or "rate limit" in msg or "resource_exhausted" in msg:
+        return (
+            "⏳ **AI ki daily limit khatam ho gayi hai.**\n\n"
+            "LLM provider ka free-tier quota poora ho chuka hai. Aap ye kar sakte hain:\n"
+            "- Kal dobara try karein (quota roz reset hota hai)\n"
+            "- AI Architect Settings mein doosra model ya provider chunein\n"
+            "- Billing enable karke limit badhayein"
+        )
+    if "401" in msg or "403" in msg or "api key" in msg or "unauthenticated" in msg:
+        return "🔑 **API key invalid ya expired hai.** AI Architect Settings mein key check karke save karein."
+    if "timeout" in msg or "timed out" in msg or "deadline" in msg:
+        return "⌛ **LLM ne time par jawab nahi diya.** Ek baar phir try karein."
+    if "404" in msg and "model" in msg:
+        return "🤖 **Chuna gaya model ab available nahi hai.** AI Architect Settings mein model ka naam update karein."
+    return "⚠️ **AI service mein kuch gadbad hui.** Dobara try karein — technical detail Error Log mein hai."
 
 
 def _call_gemini(system: str, messages: list, settings: dict, json_mode: bool) -> str:
@@ -454,8 +556,12 @@ def _call_gemini(system: str, messages: list, settings: dict, json_mode: bool) -
 
 
 def _call_openai(system: str, messages: list, settings: dict, json_mode: bool) -> str:
+    """OpenAI + OpenAI-compatible providers (Groq, OpenRouter) — base_url se route hota hai."""
     from openai import OpenAI
-    client = OpenAI(api_key=settings["openai_api_key"])
+    client_kwargs = {"api_key": settings["openai_api_key"]}
+    if settings.get("base_url"):
+        client_kwargs["base_url"] = settings["base_url"]
+    client = OpenAI(**client_kwargs)
     all_messages = [{"role": "system", "content": system}] + messages
     kwargs = {
         "model": settings.get("openai_model", "gpt-4o"),
@@ -596,51 +702,5 @@ def _save_to_conversation(conversation_name: str, role: str, content: str) -> No
         frappe.log_error(frappe.get_traceback(), "AI: save_to_conversation failed")
 
 
-def _safe_password(doc, fieldname: str) -> str:
-    """
-    Frappe get_password() raises if field is empty.
-    Ye wrapper pehle raw DB value check karta hai — empty ho toh silently "" return karta hai.
-    Single DocType ke liye frappe.db.get_single_value use karta hai.
-    """
-    try:
-        # Single doctype ke liye direct DB se check karo
-        raw = frappe.db.get_single_value("AI Architect Settings", fieldname)
-        if not raw:
-            return ""
-        return doc.get_password(fieldname) or ""
-    except Exception:
-        return ""
-
-
-def _get_ai_settings() -> dict:
-    """
-    AI Architect Settings load karo.
-    get_cached_doc ki jagah get_doc use karo — Single doctypes ke liye
-    cached doc stale/empty ho sakta hai.
-    """
-    try:
-        # Cache clear karo pehle — stale data ki problem avoid karne ke liye
-        frappe.clear_cache(doctype="AI Architect Settings")
-        doc = frappe.get_doc("AI Architect Settings", "AI Architect Settings")
-
-        provider = (doc.llm_provider or "gemini").strip().lower()
-
-        settings = {
-            "llm_provider":      provider,
-            "gemini_api_key":    _safe_password(doc, "gemini_api_key"),
-            "gemini_model":      (doc.gemini_model or "gemini-1.5-pro").strip(),
-            "openai_api_key":    _safe_password(doc, "openai_api_key"),
-            "openai_model":      (doc.openai_model or "gpt-4o").strip(),
-            "anthropic_api_key": _safe_password(doc, "anthropic_api_key"),
-            "claude_model":      (doc.claude_model or "claude-opus-4-6").strip(),
-        }
-
-        # Debug log — settings load hone ka confirmation
-        frappe.logger().info(
-            f"AI Settings loaded: provider={provider}, "            f"gemini_key={'SET' if settings['gemini_api_key'] else 'EMPTY'}, "            f"model={settings['gemini_model']}"
-        )
-        return settings
-
-    except Exception:
-        frappe.log_error(frappe.get_traceback(), "AI: _get_ai_settings failed")
-        return {"llm_provider": "gemini", "gemini_api_key": ""}
+# NOTE: _get_ai_settings/_safe_password hata diye gaye — provider/key resolution
+# ab agent/providers.py ke failover pool se hoti hai (get_llm_candidates).

@@ -24,28 +24,38 @@ frappe.ui.form.on("AI Architect Settings", {
 		// Refresh System Map button
 		frm.add_custom_button(__("Refresh System Map"), function () {
 			frappe.call({
-				method: "frappe_ai_architect.api.trigger_system_map_refresh",
+				method: "frappe_ai_architect.apis.api.trigger_system_map_refresh",
 				freeze: true,
 				freeze_message: __("Refreshing system map..."),
 				callback: function (r) {
 					if (r.message) {
 						frappe.show_alert({
-							message: __("System map refreshed at {0}", [
-								r.message.timestamp,
-							]),
+							message: __("System map refreshed at {0}", [r.message.timestamp]),
 							indicator: "green",
 						});
 					}
 				},
 			});
 		});
-	},
 
-	llm_provider(frm) {
-		// Visual feedback on provider change
-		frappe.show_alert({
-			message: __("Provider changed to {0}. Don't forget to save!", [frm.doc.llm_provider]),
-			indicator: "blue",
+		// Reindex Codebase button (RAG) — background job queue karta hai
+		frm.add_custom_button(__("Reindex Codebase"), function () {
+			frappe.confirm(
+				__("Saare installed apps ki changed files dobara index hongi (embedding API calls kharch honge). Continue?"),
+				function () {
+					frappe.call({
+						method: "frappe_ai_architect.apis.api.trigger_rag_reindex",
+						callback: function (r) {
+							if (r.message) {
+								frappe.show_alert({
+									message: r.message.message || __("Re-index queued"),
+									indicator: "blue",
+								});
+							}
+						},
+					});
+				}
+			);
 		});
 	},
 });

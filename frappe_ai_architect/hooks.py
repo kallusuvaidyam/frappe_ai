@@ -41,7 +41,12 @@ has_permission = {
 doc_events = {
     "*": {
         "after_insert": "frappe_ai_architect.automation.engine.on_doc_after_insert",
+        "before_save":  "frappe_ai_architect.automation.engine.on_doc_before_save",
         "on_update":    "frappe_ai_architect.automation.engine.on_doc_update",
+        "on_submit":    "frappe_ai_architect.automation.engine.on_doc_submit",
+        "on_cancel":    "frappe_ai_architect.automation.engine.on_doc_cancel",
+        "on_trash":     "frappe_ai_architect.automation.engine.on_doc_trash",
+        "after_delete": "frappe_ai_architect.automation.engine.on_doc_after_delete",
     }
 }
 

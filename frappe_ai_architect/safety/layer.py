@@ -23,8 +23,9 @@ DESTRUCTIVE_TOOLS = {
     "delete_record",
     "bulk_delete_records",
     "rename_doctype",
-    "generate_patch",       # schema-level change
+    "generate_patch",           # schema-level change
     "remove_field",
+    "create_automation_rule",   # system behavior badalta hai — user confirm kare
 }
 
 # ─── Roles allowed to use AI Architect ───────────────────────────────────────

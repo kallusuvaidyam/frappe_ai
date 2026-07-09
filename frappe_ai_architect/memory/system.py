@@ -23,40 +23,35 @@ MemoryType = Literal["project", "user", "learning"]
 def _get_store(memory_type: MemoryType, scope: str = "global") -> dict:
     """
     Load a memory record from the AI Memory doctype.
-    Returns the `data` dict (empty dict if not yet created).
+    NOTE: record (memory_type, scope) fields se dhundho, name se nahi —
+    doctype hash-naming use karta hai, code ka diya naam insert par ignore ho jata hai.
     """
-    name = f"{memory_type}::{scope}"
-    if frappe.db.exists("AI Memory", name):
-        doc = frappe.get_doc("AI Memory", name)
-        try:
-            return json.loads(doc.json_data or "{}")
-        except Exception:
-            return {}
-    return {}
+    json_data = frappe.db.get_value(
+        "AI Memory",
+        {"memory_type": memory_type.capitalize(), "scope": scope},
+        "json_data",
+    )
+    try:
+        return json.loads(json_data or "{}")
+    except Exception:
+        return {}
 
 
 def _save_store(memory_type: MemoryType, scope: str, data: dict) -> None:
-    name = f"{memory_type}::{scope}"
-    # Capitalize to match DocType Select options
-    type_map = {
-        "project": "Project",
-        "user": "User", 
-        "learning": "Learning",
-        "Project": "Project",
-        "User": "User",
-        "Learning": "Learning",
-    }
-    memory_type_capitalized = type_map.get(memory_type, "Project")
-    
-    if frappe.db.exists("AI Memory", name):
-        doc = frappe.get_doc("AI Memory", name)
-        doc.json_data = frappe.as_json(data)
-        doc.updated_at = now_datetime()
-        doc.save(ignore_permissions=True)
+    memory_type_capitalized = memory_type.capitalize()   # "user" -> "User" (Select options)
+    existing = frappe.db.get_value(
+        "AI Memory",
+        {"memory_type": memory_type_capitalized, "scope": scope},
+        "name",
+    )
+    if existing:
+        frappe.db.set_value("AI Memory", existing, {
+            "json_data":  frappe.as_json(data),
+            "updated_at": now_datetime(),
+        })
     else:
         frappe.get_doc({
             "doctype":      "AI Memory",
-            "name":         name,
             "memory_type":  memory_type_capitalized,
             "scope":        scope,
             "json_data":    frappe.as_json(data),

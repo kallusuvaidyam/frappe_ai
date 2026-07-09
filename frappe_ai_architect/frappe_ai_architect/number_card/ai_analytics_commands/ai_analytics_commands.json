@@ -1,0 +1,23 @@
+{
+ "creation": "2026-07-08 19:35:58.421687",
+ "currency": "INR",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "filters_json": "null",
+ "function": "Count",
+ "idx": 0,
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "AI Analytics Commands",
+ "method": "frappe_ai_architect.apis.api.analytics_command_count",
+ "modified": "2026-07-08 19:37:15.364047",
+ "modified_by": "Administrator",
+ "module": "Frappe Ai Architect",
+ "name": "AI Analytics Commands",
+ "owner": "Administrator",
+ "report_function": "Sum",
+ "show_full_number": 0,
+ "show_percentage_stats": 1,
+ "stats_time_interval": "Daily",
+ "type": "Custom"
+}

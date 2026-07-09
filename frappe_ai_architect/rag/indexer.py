@@ -32,23 +32,34 @@ def _get_apps_to_index() -> set:
     return installed - excluded
 
 
+class EmbeddingQuotaExhausted(Exception):
+    """Provider ne 429/quota error diya — aaj ke liye aage badhna bekar hai."""
+    pass
+
+
 def full_reindex() -> dict:
-    """Scheduled daily — scan installed (non-excluded) apps and index changed files."""
+    """Scheduled daily — scan installed (non-excluded) apps and index changed files.
+    Quota khatam hone par gracefully abort karta hai; bachi files agla run utha lega
+    (hash-check unchanged files ko dobara embed nahi hone deta)."""
     collection = _get_collection()
-    apps_path  = os.path.dirname(frappe.get_app_path("frappe"))
     apps_to_index = _get_apps_to_index()
     stats = {"indexed": 0, "skipped": 0, "errors": 0, "apps": sorted(apps_to_index)}
-    for app_dir in os.listdir(apps_path):
-        app_path = os.path.join(apps_path, app_dir)
-        if not os.path.isdir(app_path) or app_dir not in apps_to_index:
-            continue
-        for root, dirs, files in os.walk(app_path):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            for filename in files:
-                if os.path.splitext(filename)[1] not in INDEXED_EXTENSIONS:
-                    continue
-                result = _index_file(collection, os.path.join(root, filename), app_dir)
-                stats[result] = stats.get(result, 0) + 1
+    try:
+        for app in sorted(apps_to_index):
+            # apps/<app>/<app> ka parent = app ka repo root (README/docs samet)
+            repo_root = os.path.dirname(frappe.get_app_path(app))
+            for root, dirs, files in os.walk(repo_root):
+                dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+                for filename in files:
+                    if os.path.splitext(filename)[1] not in INDEXED_EXTENSIONS:
+                        continue
+                    result = _index_file(collection, os.path.join(root, filename), app)
+                    stats[result] = stats.get(result, 0) + 1
+    except EmbeddingQuotaExhausted as e:
+        # Circuit breaker: ek quota-fail ke baad har call fail hogi —
+        # worker ko ghanton retry mein bandhak mat banao
+        stats["aborted"] = "embedding quota exhausted — baaki files agle run mein index hongi"
+        frappe.log_error(str(e), "RAG: reindex aborted (quota exhausted)")
     frappe.db.commit()
     return stats
 
@@ -99,7 +110,11 @@ def _index_file(collection, filepath: str, app_name: str) -> str:
                 }],
             )
         return "indexed"
-    except Exception:
+    except Exception as e:
+        # Quota/rate-limit error terminal hai — upar pahunchao taaki pura run abort ho
+        msg = str(e)
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+            raise EmbeddingQuotaExhausted(msg[:300])
         return "errors"
 
 

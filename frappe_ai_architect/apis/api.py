@@ -11,7 +11,6 @@ from frappe import _
 from frappe.utils import now_datetime
 from frappe_ai_architect.agent.core import run_agent
 from frappe_ai_architect.context.engine import refresh_system_map
-from frappe_ai_architect.rag.indexer import full_reindex
 from frappe_ai_architect.memory.system import get_top_commands, get_all_patterns
 from frappe_ai_architect.safety.layer import check_ai_permission, ALLOWED_ROLES
 from frappe_ai_architect.automation.engine import create_automation_from_description
@@ -50,13 +49,16 @@ def chat(
         if not frappe.db.exists("AI Conversation", conversation_name):
             frappe.throw(_("Conversation not found"))
 
-    # Save user message
-    _append_message(conversation_name, "user", message)
+    confirmed = [t.strip() for t in (confirmed_tools or "").split(",") if t.strip()]
 
-    # Load history
+    # History PEHLE load karo, message save BAAD mein — ulta karne par current
+    # message history mein bhi aa jata hai aur _build_messages use dobara jod
+    # deta hai (LLM ko har message do baar jata tha — "HiiHii" echo bug)
     history = _get_conversation_history(conversation_name)
 
-    confirmed = [t.strip() for t in (confirmed_tools or "").split(",") if t.strip()]
+    # Save user message — confirmation-resend par nahi (wahi message dobara aata hai)
+    if not confirmed:
+        _append_message(conversation_name, "user", message)
 
     response = run_agent(
         user_message=message,
@@ -97,6 +99,8 @@ def get_conversation_messages(conversation_name: str) -> list[dict]:
 
 @frappe.whitelist()
 def delete_conversation(conversation_name: str) -> dict:
+    if not frappe.db.exists("AI Conversation", conversation_name):
+        frappe.throw("Conversation not found")
     frappe.delete_doc("AI Conversation", conversation_name, ignore_permissions=True, force=True)
     frappe.db.commit()
     return {"status": "deleted"}
@@ -117,11 +121,22 @@ def trigger_system_map_refresh() -> dict:
 
 @frappe.whitelist()
 def trigger_rag_reindex() -> dict:
-    """Manually trigger a full RAG re-index (admin only)."""
+    """Manually trigger a full RAG re-index (admin only).
+    Bada kaam hai (hazaron files + embedding API calls) — background worker
+    mein chalta hai taaki HTTP request timeout na ho."""
     if "System Manager" not in frappe.get_roles():
         frappe.throw(_("Only System Manager can trigger re-index"))
-    stats = full_reindex()
-    return {"status": "completed", "stats": stats}
+    frappe.enqueue(
+        "frappe_ai_architect.rag.indexer.full_reindex",
+        queue="long",
+        job_id="rag-full-reindex",
+        deduplicate=True,   # pehle se queued/running ho to dobara mat daalo
+        timeout=3600,
+    )
+    return {
+        "status": "queued",
+        "message": "Re-index background mein shuru ho gaya. Progress: RQ Job list mein 'rag-full-reindex' dekho.",
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -141,12 +156,47 @@ def get_user_insights() -> dict:
     }
 
 
+def _command_count(category: str) -> dict:
+    """Number Card helper — current user ke ek intent-category ka count.
+    Custom Number Card isi format ki ummeed karta hai: {value, fieldtype}."""
+    count = next(
+        (c["count"] for c in get_top_commands(frappe.session.user, top_n=50)
+         if c["command"] == category),
+        0,
+    )
+    return {"value": count, "fieldtype": "Int"}
+
+
+@frappe.whitelist()
+def analytics_command_count() -> dict:
+    return _command_count("analytics")
+
+
+@frappe.whitelist()
+def creation_command_count() -> dict:
+    return _command_count("creation")
+
+
+@frappe.whitelist()
+def general_command_count() -> dict:
+    return _command_count("general")
+
+
+@frappe.whitelist()
+def known_patterns_count() -> dict:
+    """Number Card method — learning memory mein kitne coding patterns recorded hain."""
+    return {"value": len(get_all_patterns()), "fieldtype": "Int"}
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Automation
 # ══════════════════════════════════════════════════════════════════════════════
 
 @frappe.whitelist()
 def create_automation(description: str, trigger_doctype: str) -> dict:
+    """Natural language se automation rule (hamesha disabled banta hai)."""
+    if not set(frappe.get_roles()) & ALLOWED_ROLES:
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     return create_automation_from_description(description, trigger_doctype)
 
 

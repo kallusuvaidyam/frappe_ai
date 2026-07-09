@@ -106,7 +106,7 @@ def get_server_scripts(doctype: str = None) -> list[dict]:
     return frappe.get_all(
         "Server Script",
         filters=filters,
-        fields=["name", "script_type", "reference_doctype", "event"],
+        fields=["name", "script_type", "reference_doctype", "doctype_event"],
     )
 
 
@@ -119,6 +119,93 @@ def get_client_scripts(doctype: str = None) -> list[dict]:
         filters=filters,
         fields=["name", "dt", "view", "script"],
     )
+
+
+def analyze_system_health() -> dict:
+    """Deep system health snapshot in ONE call:
+    DB size, per-module disk usage, top DocTypes by size, aur saare
+    customization artifacts (reports, charts, number cards, scripts...) ke counts.
+    Payload compact rakha hai — tool results LLM ko truncate hokar jaate hain."""
+    from frappe.utils import add_days
+
+    db_name = frappe.conf.db_name
+    tables = frappe.db.sql(
+        """
+        SELECT table_name AS name, table_rows AS row_count,
+               ROUND((data_length + index_length) / 1048576, 2) AS size_mb
+        FROM information_schema.tables
+        WHERE table_schema = %s
+        """,
+        (db_name,),
+        as_dict=True,
+    )
+    size_map = {t["name"]: t for t in tables}
+
+    doctypes = frappe.get_all("DocType", fields=["name", "module", "custom"])
+    module_stats: dict = {}
+    doctype_sizes = []
+    for dt in doctypes:
+        t = size_map.get(f"tab{dt.name}")
+        size_mb = float(t["size_mb"] or 0) if t else 0.0
+        rows = int(t["row_count"] or 0) if t else 0
+        m = module_stats.setdefault(
+            dt.module, {"module": dt.module, "doctypes": 0, "size_mb": 0.0, "rows": 0}
+        )
+        m["doctypes"] += 1
+        m["size_mb"] += size_mb
+        m["rows"] += rows
+        if size_mb > 0:
+            doctype_sizes.append(
+                {"doctype": dt.name, "module": dt.module, "rows": rows, "size_mb": size_mb}
+            )
+
+    modules_by_size = sorted(module_stats.values(), key=lambda m: m["size_mb"], reverse=True)
+    for m in modules_by_size:
+        m["size_mb"] = round(m["size_mb"], 2)
+    doctype_sizes.sort(key=lambda d: d["size_mb"], reverse=True)
+
+    def _count(doctype: str, filters: dict = None) -> int:
+        try:
+            return frappe.db.count(doctype, filters)
+        except Exception:
+            return 0
+
+    week_ago = add_days(now_datetime(), -7)
+    total_file_bytes = frappe.db.sql("SELECT COALESCE(SUM(file_size), 0) FROM `tabFile`")[0][0]
+
+    summary = {
+        "database_size_mb": round(sum(float(t["size_mb"] or 0) for t in tables), 2),
+        "total_tables": len(tables),
+        "modules": len(module_stats),
+        "doctypes": len(doctypes),
+        "custom_doctypes": sum(1 for d in doctypes if d.custom),
+        "reports": _count("Report", {"disabled": 0}),
+        "dashboards": _count("Dashboard"),
+        "dashboard_charts": _count("Dashboard Chart"),
+        "number_cards": _count("Number Card"),
+        "server_scripts": _count("Server Script", {"disabled": 0}),
+        "client_scripts": _count("Client Script", {"enabled": 1}),
+        "custom_fields": _count("Custom Field"),
+        "workflows": _count("Workflow", {"is_active": 1}),
+        "active_users": _count("User", {"enabled": 1, "user_type": "System User"}),
+        "files_count": _count("File"),
+        "files_size_mb": round((total_file_bytes or 0) / 1048576, 2),
+        "error_logs_total": _count("Error Log"),
+        "error_logs_last_7_days": _count("Error Log", {"creation": [">", week_ago]}),
+        "failed_jobs_last_7_days": _count(
+            "Scheduled Job Log", {"status": "Failed", "creation": [">", week_ago]}
+        ),
+    }
+
+    return {
+        "summary": summary,
+        "modules_by_size": modules_by_size[:20],
+        "top_doctypes_by_size": doctype_sizes[:15],
+        "note": (
+            f"modules_by_size shows top 20 of {len(modules_by_size)} modules; "
+            f"top_doctypes_by_size shows top 15 tables. Sizes = data + indexes."
+        ),
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════

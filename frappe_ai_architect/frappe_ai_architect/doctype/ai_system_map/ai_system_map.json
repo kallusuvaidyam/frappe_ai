@@ -5,13 +5,13 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "map_data_json",
-  "last_refreshed"
+  "last_refreshed",
+  "map_data_json"
  ],
  "fields": [
   {
    "fieldname": "map_data_json",
-   "fieldtype": "Long Text",
+   "fieldtype": "Code",
    "label": "Map Data (JSON)"
   },
   {
@@ -24,7 +24,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-03-10 23:45:12.020370",
+ "modified": "2026-07-09 14:28:54.945541",
  "modified_by": "Administrator",
  "module": "Frappe Ai Architect",
  "name": "AI System Map",

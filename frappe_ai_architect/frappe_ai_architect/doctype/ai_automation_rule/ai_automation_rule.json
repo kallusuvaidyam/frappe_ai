@@ -38,7 +38,7 @@
    "fieldname": "trigger_event",
    "fieldtype": "Select",
    "label": "Trigger Event",
-   "options": "after_insert\non_update\non_submit\non_cancel"
+   "options": "after_insert\nbefore_save\non_update\non_submit\non_cancel\non_trash\nafter_delete"
   },
   {
    "fieldname": "action_type",

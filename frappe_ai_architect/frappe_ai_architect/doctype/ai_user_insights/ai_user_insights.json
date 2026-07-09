@@ -1,0 +1,72 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-07-08 19:24:30.529402",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "command_analytics",
+  "column_break_strp",
+  "command_creation",
+  "column_break_mogw",
+  "command_general",
+  "section_break_eadz",
+  "known_patterns"
+ ],
+ "fields": [
+  {
+   "fieldname": "command_analytics",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "column_break_strp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "command_creation",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "column_break_mogw",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "command_general",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "section_break_eadz",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "known_patterns",
+   "fieldtype": "HTML"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-07-08 19:38:19.103950",
+ "modified_by": "Administrator",
+ "module": "Frappe Ai Architect",
+ "name": "AI User Insights",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
